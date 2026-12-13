@@ -18,7 +18,7 @@ import java.util.*;
 public class MainActivity extends Activity {
     private static final int BG=0xff10151c,CARD=0xff1d2834,INK=0xfff0f5f8,MUTED=0xffaebfcd,ACCENT=0xff8ce0cb;
     private static final int PICK_MODEL=101,PERMISSIONS=102,CAMERA_TEST=103;
-    private Store store; private LinearLayout root, commandList; private TextView status,last,modelStatus,heard; private Button start,importButton;
+    private Store store; private LinearLayout root, commandList; private TextView status,last,modelStatus,heard,accessStatus; private Button start,importButton;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private static volatile boolean importing=false;
     private static volatile String importError="";
@@ -41,13 +41,19 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         root=col();root.setPadding(dp(20),dp(20),dp(20),dp(28));scroll.addView(root);setContentView(scroll);
         if(Build.VERSION.SDK_INT>=30) root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());if(Build.VERSION.SDK_INT>=35) v.setPadding(dp(20)+in.left,dp(20)+in.top,dp(20)+in.right,dp(28)+in.bottom);return i;});
-        add(root,text("VOICEFLOW  /  1.0",12,ACCENT,true),0);add(root,text("Голосовые команды",29,INK,true),7);
+        add(root,text("VOICEFLOW  /  1.1",12,ACCENT,true),0);add(root,text("Голосовые команды",29,INK,true),7);
         add(root,text("Твой голос — твои действия. Локальное распознавание русского языка.",15,MUTED,false),5);
         LinearLayout panel=card(root,20);add(panel,text("СЛУЖБА",12,ACCENT,true),0);
         status=text("Прослушивание выключено",20,INK,true);add(panel,status,8);
         start=btn("Начать прослушивание",true,this::toggle);add(panel,start,12);
         last=text(store.last(),14,MUTED,false);add(panel,last,8);
         heard=text("",13,MUTED,false);add(panel,heard,5);
+        LinearLayout control=card(root,12);
+        add(control,text("Управление телефоном",18,INK,true),0);
+        accessStatus=text("",14,MUTED,false);add(control,accessStatus,5);
+        add(control,text("Для запуска приложений и управления сетями без нажатий включите службу VoiceFlow в специальных возможностях. Экран должен быть включён и разблокирован.",13,MUTED,false),5);
+        add(control,btn("Включить специальный доступ",true,()->open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))),8);
+        if(Build.VERSION.SDK_INT>=31) add(control,btn("Разрешить доступ к Bluetooth",false,()->requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},104)),3);
         LinearLayout model=card(root,12);add(model,text("Модель русского языка",18,INK,true),0);
         modelStatus=text("",14,MUTED,false);add(model,modelStatus,5);
         add(model,btn("Скачать модель (45 МБ)",false,()->open(new Intent(Intent.ACTION_VIEW,Uri.parse(ModelFiles.URL)))),8);
@@ -67,7 +73,7 @@ public class MainActivity extends Activity {
         refresh();
     }
     private void refresh(){if(status==null)return; boolean active=VoiceService.current!=null;
-        status.setText(VoiceService.status);start.setText(active?"Остановить прослушивание":"Начать прослушивание");start.setEnabled(!importing);
+        if(accessStatus!=null)accessStatus.setText(ControlService.current!=null?"Служба подключена · управление без уведомлений":"Служба выключена · включите специальный доступ");status.setText(VoiceService.status);start.setText(active?"Остановить прослушивание":"Начать прослушивание");start.setEnabled(!importing);
         last.setText(store.last());heard.setText(active&&!VoiceService.heard.isEmpty()?"Распознано: «"+VoiceService.heard+"»":"");heard.setVisibility(active&&!VoiceService.heard.isEmpty()?View.VISIBLE:View.GONE);boolean ready=ModelFiles.ready(this);
         modelStatus.setText(importing?"Импорт и проверка модели…":ready?"Установлена · готова к работе":!importError.isEmpty()?importError:"Не установлена. Скачайте ZIP и выберите его ниже.");importButton.setEnabled(!ready&&!importing&&!active);
     }
@@ -90,7 +96,7 @@ public class MainActivity extends Activity {
         if(original!=null&&!ids.contains(original.action)){ids.add(original.action);labels.add(Actions.label(this,original.action));}
         ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);choices.setAdapter(adapter);if(original!=null)choices.setSelection(ids.indexOf(original.action));add(form,choices,4);
         EditText phrases=new EditText(this);phrases.setHint("ниче не видно\nничего не видно");phrases.setMinLines(3);phrases.setGravity(Gravity.TOP);phrases.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);if(original!=null)phrases.setText(String.join("\n",original.phrases));add(form,text("Фразы (каждая с новой строки)",14,MUTED,true),12);add(form,phrases,0);
-        add(form,text("Открытие приложений и настроек в фоне требует нажатия уведомления.",13,MUTED,false),8);
+        add(form,text("Запуск приложений и управление сетями без уведомлений требуют службы VoiceFlow в специальных возможностях.",13,MUTED,false),8);
         ScrollView sc=new ScrollView(this);sc.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(original==null?"Новое действие":"Редактировать действие").setView(sc).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String title=name.getText().toString().trim();List<String> ps=Command.parsePhrases(phrases.getText().toString());String action=ids.get(choices.getSelectedItemPosition());if(title.isEmpty())title=Actions.label(this,action);if(ps.isEmpty()){phrases.setError("Добавьте хотя бы одну фразу");return;}if(ps.size()>25||ps.stream().anyMatch(x->x.length()>150)){phrases.setError("До 25 фраз, до 150 символов каждая");return;}
@@ -98,8 +104,9 @@ public class MainActivity extends Activity {
             Command c=new Command(id,title,action,ps,original==null||original.enabled);int index=-1;for(int k=0;k<cs.size();k++)if(cs.get(k).id.equals(id)){index=k;break;}if(index<0)cs.add(c);else cs.set(index,c);try{store.save(cs);dialog.dismiss();drawCommands();}catch(Exception e){toast(e.getMessage());}
         });
     }
-    private void test(String action){if(action.startsWith("torch_")&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTest=action;requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_TEST);return;}try{String s=Actions.run(this,action,true);store.last("Ручной тест · "+s);toast(s);}catch(Exception e){toast("Ошибка: "+e.getMessage());}refresh();}
+    private void test(String action){if((ControlService.isNetworkAction(action))&&ControlService.current==null){toast("Сначала включите специальный доступ VoiceFlow");open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));return;}if(action.startsWith("bt_")&&Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},104);toast("После разрешения повторите тест");return;}if(action.startsWith("torch_")&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTest=action;requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_TEST);return;}try{String s=Actions.run(this,action,true);store.last("Ручной тест · "+s);toast(s);}catch(Exception e){toast("Ошибка: "+e.getMessage());}refresh();}
     protected void toggle(){if(VoiceService.current!=null){store.wanted(false);stopService(new Intent(this,VoiceService.class));return;}if(!ModelFiles.ready(this)){toast("Сначала импортируйте модель");return;}List<String> needed=new ArrayList<>();if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.RECORD_AUDIO);if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        if(Build.VERSION.SDK_INT>=31&&store.commands().stream().anyMatch(c->c.enabled&&c.action.startsWith("bt_"))&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.BLUETOOTH_CONNECT);
         boolean torch=store.commands().stream().anyMatch(c->c.enabled&&c.action.startsWith("torch_"));if(torch&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.CAMERA);
         if(!needed.isEmpty()){requestPermissions(needed.toArray(new String[0]),PERMISSIONS);return;}startListening();}
     private void startListening(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){toast("Разрешение микрофона обязательно");return;}if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){toast("Разрешите уведомления в настройках приложения");return;}try{startForegroundService(new Intent(this,VoiceService.class));getSystemService(NotificationManager.class).cancel(Notifications.BOOT_ID);}catch(Exception e){toast("Запуск не удался: "+e.getMessage());}}

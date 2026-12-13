@@ -10,8 +10,8 @@ import android.os.*;
 import android.provider.Settings;
 
 final class Actions {
-    static final String[] IDS={"torch_on","torch_off","volume_up","volume_down","volume_mute","volume_unmute","volume_max","vibrate","wifi","bluetooth","settings"};
-    static final String[] LABELS={"Включить фонарик","Выключить фонарик","Громкость +","Громкость −","Отключить звук медиа","Включить звук медиа","Максимальная громкость медиа","Вибрация","Настройки Wi-Fi","Настройки Bluetooth","Настройки телефона"};
+    static final String[] IDS={"torch_on","torch_off","volume_up","volume_down","volume_mute","volume_unmute","volume_max","vibrate","wifi","bluetooth","settings","wifi_on","wifi_off","bt_on","bt_off","data_on","data_off","internet_on","internet_off"};
+    static final String[] LABELS={"Включить фонарик","Выключить фонарик","Громкость +","Громкость −","Отключить звук медиа","Включить звук медиа","Максимальная громкость медиа","Вибрация","Настройки Wi-Fi","Настройки Bluetooth","Настройки телефона","Включить Wi-Fi","Выключить Wi-Fi","Включить Bluetooth","Выключить Bluetooth","Включить мобильный интернет","Выключить мобильный интернет","Включить весь интернет (Wi-Fi и данные)","Выключить весь интернет (Wi-Fi и данные)"};
     static String label(Context c,String id) {
         for(int i=0;i<IDS.length;i++) if(IDS[i].equals(id)) return LABELS[i];
         if(id.startsWith("app:")) {
@@ -21,6 +21,11 @@ final class Actions {
         return "Неизвестное действие";
     }
     static String run(Context c, String action, boolean fromScreen) throws Exception {
+        if(ControlService.isNetworkAction(action)) {
+            ControlService service=ControlService.require();
+            service.network(action);
+            return "Выполняю: "+label(c,action);
+        }
         if(action.startsWith("torch_")) {
             if(c.checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) throw new SecurityException("Разрешите доступ к камере для фонарика");
             CameraManager cm=c.getSystemService(CameraManager.class); String selected=null;
@@ -58,10 +63,7 @@ final class Actions {
                 }
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if(fromScreen) c.startActivity(i);
-                else {
-                    Notifications.openAction(c,i,label(c,action));
-                    return "Уведомление: "+label(c,action);
-                }
+                else ControlService.require().launch(i);
         }
         return label(c,action);
     }
