@@ -20,7 +20,8 @@ public final class ControlService extends AccessibilityService {
     private final Handler h=new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> queue=new ArrayDeque<>();
     private String action,kind,systemSettings;
-    private boolean wanted,clicked,openedInternet,confirmed,usedSettings,usedBluetoothTile;
+    private boolean wanted,clicked,openedInternet,confirmed,usedSettings,openedTile,openedUi,busy;
+    private android.graphics.Rect tileBounds;
     private long began,clickAt;
     private int failures;
     private String request;
@@ -32,23 +33,23 @@ public final class ControlService extends AccessibilityService {
     static ControlService require(){ControlService s=current;if(s==null)throw new IllegalStateException("Включите VoiceFlow в специальных возможностях");return s;}
     static boolean isNetworkAction(String a){return Arrays.asList("wifi_on","wifi_off","bt_on","bt_off","data_on","data_off","internet_on","internet_off").contains(a);}
     private boolean unlocked(){return getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
-    void launch(Intent i){if(!unlocked())throw new IllegalStateException("Разблокируйте экран для открытия приложения");if(action!=null)throw new IllegalStateException("Дождитесь завершения сетевой команды");i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
+    void launch(Intent i){if(!unlocked())throw new IllegalStateException("Разблокируйте экран для открытия приложения");if(busy)throw new IllegalStateException("Дождитесь завершения сетевой команды");i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
     void network(String a){
         if(!unlocked())throw new IllegalStateException("Разблокируйте экран для управления сетью");
-        if(action!=null)throw new IllegalStateException("Другая сетевая команда уже выполняется");
+        if(busy)throw new IllegalStateException("Другая сетевая команда уже выполняется");
         if(!isNetworkAction(a))throw new IllegalArgumentException("Неизвестная команда");
-        queue.clear();request=a;failures=0;
+        queue.clear();request=a;failures=0;busy=true;
         if(a.startsWith("internet_")){String suffix=a.endsWith("_on")?"_on":"_off";queue.add("wifi"+suffix);queue.add("data"+suffix);}
         else queue.add(a);
-        next();
+        h.post(this::next);
     }
     private void next(){
         action=queue.poll();
-        if(action==null){report(failures==0?"Готово: "+Actions.label(this,request):"Выполнено не полностью: "+Actions.label(this,request));return;}
+        if(action==null){busy=false;report(failures==0?"Готово: "+Actions.label(this,request):"Выполнено не полностью: "+Actions.label(this,request));return;}
         kind=action.substring(0,action.indexOf('_'));wanted=action.endsWith("_on");
-        began=SystemClock.elapsedRealtime();clicked=false;openedInternet=false;confirmed=false;usedSettings=false;usedBluetoothTile=false;clickAt=0;systemSettings=null;
-        if(state()!=null&&state()==wanted){finish(true,"Уже в нужном состоянии");return;}
-        if(!performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)){openSettings();}h.postDelayed(poll,550);
+        began=SystemClock.elapsedRealtime();clicked=false;openedInternet=false;confirmed=false;usedSettings=false;openedTile=false;openedUi=false;tileBounds=null;clickAt=0;systemSettings=null;
+        Boolean initial=state();if(initial!=null&&initial==wanted){finish(true,Actions.label(this,action)+" — уже в нужном состоянии");return;}
+        openedUi=performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);if(!openedUi)openSettings();h.postDelayed(poll,550);
     }
     private final Runnable poll=new Runnable(){@Override public void run(){try{step();}catch(Exception e){finish(false,"Ошибка управления: "+e.getMessage());}}};
     private Boolean state(){
@@ -88,28 +89,31 @@ public final class ControlService extends AccessibilityService {
                         if(kind.equals("data")&&!wanted&&!confirmed&&confirmMobileOff(root)){confirmed=true;clickAt=now;}
                         // Never click twice blindly. A slow toggle must be verified by the system.
                     }else{
-                        AccessibilityNodeInfo control=findControl(root);
-                        if(control!=null){
-                            Boolean known=actual!=null?actual:(control.isCheckable()?control.isChecked():null);
-                            if(known!=null&&known==wanted){
-                                if(actual==null){finish(false,"Переключатель уже в нужном положении, но системное состояние недоступно");return;}
-                            }else if(known!=null&&control.isEnabled()&&click(control)){
+                        boolean qs=pkg.equals("com.android.systemui");
+                        AccessibilityNodeInfo control=findControl(root, !qs || openedInternet || openedTile);
+                        if(control!=null && (!qs || !sameTile(control))){
+                            // A radio that is transitioning must settle before another click.
+                            if(actual!=null&&actual!=wanted&&control.isCheckable()&&control.isChecked()!=wanted&&click(control)){
                                 clicked=true;clickAt=now;
                             }
-                        }else if(!usedSettings&&pkg.equals("com.android.systemui")){
-                            if(!kind.equals("bt")&&!openedInternet){
-                                AccessibilityNodeInfo tile=findExact(root,new String[]{"интернет","internet"});
-                                if(tile!=null&&click(tile)){openedInternet=true;}
-                            }else if(kind.equals("bt")&&!usedBluetoothTile){
-                                AccessibilityNodeInfo tile=findExact(root,labels());
-                                if(tile!=null&&click(tile)){usedBluetoothTile=true;clickAt=now;}
+                        }else if(qs&&!usedSettings&&!openedTile&&!openedInternet&&actual!=null&&actual!=wanted){
+                            AccessibilityNodeInfo tile=findExact(root,labels());
+                            if(tile!=null){
+                                AccessibilityNodeInfo target=clickableAncestor(tile);
+                                if(target!=null){
+                                    android.graphics.Rect rect=new android.graphics.Rect();target.getBoundsInScreen(rect);
+                                    if(target.performAction(AccessibilityNodeInfo.ACTION_CLICK)){openedTile=true;tileBounds=rect;clickAt=now;}
+                                }
+                            }else if(!kind.equals("bt")){
+                                tile=findExact(root,new String[]{"интернет","internet"});
+                                if(tile!=null&&click(tile)){openedInternet=true;clickAt=now;}
                             }
                         }
                     }
                 }
             }finally{root.recycle();}
         }
-        if(!clicked&&!usedSettings&&now-began>4200){openSettings();}
+        if(!clicked&&!usedSettings&&now-began>4200&&actual!=null&&actual!=wanted){openSettings();}
         h.postDelayed(poll,400);
     }
     private String[] labels(){
@@ -119,11 +123,11 @@ public final class ControlService extends AccessibilityService {
             default:return new String[]{"мобильные данные","мобильный интернет","передача данных","мобильная передача данных","mobile data","cellular data","использовать мобильные данные"};
         }
     }
-    private AccessibilityNodeInfo findControl(AccessibilityNodeInfo root){
+    private AccessibilityNodeInfo findControl(AccessibilityNodeInfo root,boolean allowLabels){
         String[] ids=kind.equals("wifi")?new String[]{"wifi_toggle","wifi_switch"}:kind.equals("bt")?new String[]{"bluetooth_toggle","bluetooth_switch"}:new String[]{"mobile_toggle","mobile_data_toggle","mobile_data_switch"};
         AccessibilityNodeInfo byId=findId(root,ids);if(byId!=null)return byId;
         // Exact labels, with an associated checkable widget. Do not select generic switches.
-        return labeledControl(root,0);
+        return allowLabels?labeledControl(root,0):null;
     }
     private AccessibilityNodeInfo labeledControl(AccessibilityNodeInfo n,int depth){
         if(n==null||depth>32)return null;
@@ -162,10 +166,21 @@ public final class ControlService extends AccessibilityService {
         if(n==null||depth>32)return null;if(matches(n,labels))return n;
         for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo hit=findExact(n.getChild(i),labels,depth+1);if(hit!=null)return hit;}return null;
     }
-    private boolean click(AccessibilityNodeInfo node){
+    private AccessibilityNodeInfo clickableAncestor(AccessibilityNodeInfo node){
         for(int i=0;i<4&&node!=null;i++,node=node.getParent()){
-            if(node.isClickable()&&node.isEnabled()&&node.isVisibleToUser())return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        }return false;
+            if(node.isClickable()&&node.isEnabled()&&node.isVisibleToUser())return node;
+        }return null;
+    }
+    private boolean click(AccessibilityNodeInfo node){
+        AccessibilityNodeInfo n=clickableAncestor(node);
+        return n!=null&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+    private boolean sameTile(AccessibilityNodeInfo control){
+        if(tileBounds==null)return false;
+        AccessibilityNodeInfo n=clickableAncestor(control);
+        if(n==null)return false;
+        android.graphics.Rect r=new android.graphics.Rect();n.getBoundsInScreen(r);
+        return tileBounds.equals(r);
     }
     private boolean confirmMobileOff(AccessibilityNodeInfo root){
         // Only accept the explicit mobile-data-off confirmation, not other dialogs.
@@ -185,17 +200,17 @@ public final class ControlService extends AccessibilityService {
         Intent i=new Intent(kind.equals("wifi")?Settings.ACTION_WIFI_SETTINGS:kind.equals("bt")?Settings.ACTION_BLUETOOTH_SETTINGS:Settings.ACTION_DATA_ROAMING_SETTINGS);
         ResolveInfo r=getPackageManager().resolveActivity(i,PackageManager.MATCH_DEFAULT_ONLY);
         if(r==null||r.activityInfo==null||(r.activityInfo.applicationInfo.flags&ApplicationInfo.FLAG_SYSTEM)==0)return;
-        systemSettings=r.activityInfo.packageName;i.setPackage(systemSettings);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);
+        systemSettings=r.activityInfo.packageName;i.setPackage(systemSettings);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);openedUi=true;
     }
     private void finish(boolean ok,String message){
         h.removeCallbacks(poll);if(!ok)failures++;
         report(message);
         // Only dismiss System UI we opened; do not navigate unrelated apps.
-        AccessibilityNodeInfo r=getRootInActiveWindow();if(r!=null){try{if("com.android.systemui".equals(String.valueOf(r.getPackageName())))performGlobalAction(GLOBAL_ACTION_BACK);}finally{r.recycle();}}
+        AccessibilityNodeInfo r=openedUi?getRootInActiveWindow():null;if(r!=null){try{if("com.android.systemui".equals(String.valueOf(r.getPackageName())))performGlobalAction(GLOBAL_ACTION_BACK);}finally{r.recycle();}}
         action=null;
-        if(!queue.isEmpty())h.postDelayed(()->{if(action==null&&!queue.isEmpty()&&unlocked())next();},650);
-        else if(request!=null&&request.startsWith("internet_"))report(failures==0?"Готово: "+Actions.label(this,request):"Выполнено не полностью: "+Actions.label(this,request));
+        if(!queue.isEmpty())h.postDelayed(()->{if(action==null&&!queue.isEmpty()){if(unlocked())next();else cancel("Экран заблокирован — действие остановлено");}},650);
+        else {busy=false;if(request!=null&&request.startsWith("internet_"))report(failures==0?"Готово: "+Actions.label(this,request):"Выполнено не полностью: "+Actions.label(this,request));}
     }
-    private void cancel(String reason){h.removeCallbacksAndMessages(null);action=null;queue.clear();if(reason!=null)report(reason);}
+    private void cancel(String reason){h.removeCallbacksAndMessages(null);action=null;busy=false;queue.clear();if(reason!=null)report(reason);}
     private void report(String s){new Store(this).last(s);Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
 }
