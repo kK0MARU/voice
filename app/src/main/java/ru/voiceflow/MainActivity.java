@@ -41,13 +41,14 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         root=col();root.setPadding(dp(20),dp(20),dp(20),dp(28));scroll.addView(root);setContentView(scroll);
         if(Build.VERSION.SDK_INT>=30) root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());if(Build.VERSION.SDK_INT>=35) v.setPadding(dp(20)+in.left,dp(20)+in.top,dp(20)+in.right,dp(28)+in.bottom);return i;});
-        add(root,text("VOICEFLOW  /  1.1",12,ACCENT,true),0);add(root,text("Голосовые команды",29,INK,true),7);
+        add(root,text("VOICEFLOW  /  2.0",12,ACCENT,true),0);add(root,text("Голосовые команды",29,INK,true),7);
         add(root,text("Твой голос — твои действия. Локальное распознавание русского языка.",15,MUTED,false),5);
         LinearLayout panel=card(root,20);add(panel,text("СЛУЖБА",12,ACCENT,true),0);
         status=text("Прослушивание выключено",20,INK,true);add(panel,status,8);
         start=btn("Начать прослушивание",true,this::toggle);add(panel,start,12);
         last=text(store.last(),14,MUTED,false);add(panel,last,8);
         heard=text("",13,MUTED,false);add(panel,heard,5);
+        add(root,btn("Голосовые сессии · ChatGPT",true,()->startActivity(new Intent(this,SessionActivity.class))),10);
         LinearLayout control=card(root,12);
         add(control,text("Управление телефоном",18,INK,true),0);
         accessStatus=text("",14,MUTED,false);add(control,accessStatus,5);
@@ -69,7 +70,7 @@ public class MainActivity extends Activity {
         add(options,text("Выше — меньше случайных срабатываний. Фраза должна совпасть целиком. Используйте несколько вариантов произношения.",13,MUTED,false),4);
         add(options,btn("Настройки батареи Android",false,()->open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))),12);
         add(options,btn("Разрешения и сведения о приложении",false,()->open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))),3);
-        add(root,text("Микрофон активен только при включённом прослушивании. Аудио не сохраняется и не отправляется. После перезагрузки потребуется включить службу через уведомление или экран приложения.",13,MUTED,false),20);
+        add(root,text("Микрофон активен только при включённом прослушивании. Аудио сохраняется только во время голосовой сессии. Текст отправляется только по вашему поручению. После перезагрузки потребуется включить службу через уведомление или экран приложения.",13,MUTED,false),20);
         refresh();
     }
     private void refresh(){if(status==null)return; boolean active=VoiceService.current!=null;
@@ -106,7 +107,7 @@ public class MainActivity extends Activity {
     }
     private void test(String action){if((ControlService.isNetworkAction(action))&&ControlService.current==null){toast("Сначала включите специальный доступ VoiceFlow");open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));return;}if(action.startsWith("bt_")&&Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},104);toast("После разрешения повторите тест");return;}if(action.startsWith("torch_")&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){pendingTest=action;requestPermissions(new String[]{Manifest.permission.CAMERA},CAMERA_TEST);return;}try{String s=Actions.run(this,action,true);store.last("Ручной тест · "+s);toast(s);}catch(Exception e){toast("Ошибка: "+e.getMessage());}refresh();}
     protected void toggle(){if(VoiceService.current!=null){store.wanted(false);stopService(new Intent(this,VoiceService.class));return;}if(!ModelFiles.ready(this)){toast("Сначала импортируйте модель");return;}List<String> needed=new ArrayList<>();if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.RECORD_AUDIO);if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.POST_NOTIFICATIONS);
-        if(Build.VERSION.SDK_INT>=31&&store.commands().stream().anyMatch(c->c.enabled&&c.action.startsWith("bt_"))&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if(Build.VERSION.SDK_INT>=31&&(store.commands().stream().anyMatch(c->c.enabled&&c.action.startsWith("bt_"))||!new SessionStore(this).microphone().isEmpty())&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.BLUETOOTH_CONNECT);
         boolean torch=store.commands().stream().anyMatch(c->c.enabled&&c.action.startsWith("torch_"));if(torch&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.CAMERA);
         if(!needed.isEmpty()){requestPermissions(needed.toArray(new String[0]),PERMISSIONS);return;}startListening();}
     private void startListening(){if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){toast("Разрешение микрофона обязательно");return;}if(!getSystemService(NotificationManager.class).areNotificationsEnabled()){toast("Разрешите уведомления в настройках приложения");return;}try{startForegroundService(new Intent(this,VoiceService.class));getSystemService(NotificationManager.class).cancel(Notifications.BOOT_ID);}catch(Exception e){toast("Запуск не удался: "+e.getMessage());}}
@@ -116,3 +117,4 @@ public class MainActivity extends Activity {
     private void open(Intent i){try{startActivity(i);}catch(Exception e){toast("Не удалось открыть: "+e.getMessage());}}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
 }
+

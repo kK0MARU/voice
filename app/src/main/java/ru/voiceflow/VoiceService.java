@@ -17,6 +17,8 @@ public final class VoiceService extends Service {
     static volatile String status="Прослушивание выключено";
     static volatile boolean listening=false;
     static volatile String heard="";
+    static volatile String routed="Не активен";
+    static volatile String sessionStatus="";
     private volatile boolean running;
     private volatile AudioRecord recorder;
     private Thread worker;
@@ -43,38 +45,56 @@ public final class VoiceService extends Service {
     private void recognize() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
         AudioRecord ar=null;
+        SessionRecorder sessions=new SessionRecorder(this);
+        AudioManager am=getSystemService(AudioManager.class); boolean communication=false;
         try(Model model=new Model(ModelFiles.model(this).getAbsolutePath()); Recognizer rec=new Recognizer(model,16000f)) {
             rec.setWords(true);
             if(!running) return;
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0) throw new IllegalStateException("Микрофон не поддерживает 16 кГц");
-            ar=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min*2,6400));
+            AudioDeviceInfo preferred=Microphones.find(am,sessions.s.microphone());
+            if(Microphones.bt(preferred)&&Build.VERSION.SDK_INT>=31){communication=Microphones.communication(am,preferred);if(!communication)throw new IllegalStateException("Bluetooth-микрофон недоступен для связи");}
+            ar=new AudioRecord(communication?MediaRecorder.AudioSource.VOICE_COMMUNICATION:MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min*2,6400));
             recorder=ar;
             if(ar.getState()!=AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Не удалось открыть микрофон");
+            if(preferred!=null&&!ar.setPreferredDevice(preferred))throw new IllegalStateException("Не удалось выбрать микрофон");
             if(!running) return;
             ar.startRecording();
             if(ar.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("Запись не запустилась");
             if(!running || current!=this) return;
             listening=true; publish("Слушаю голосовые команды");
             short[] buffer=new short[1600];
+            long check=0,routeDeadline=SystemClock.elapsedRealtime()+2500;boolean routeReady=false;
             while(running) {
                 int count=ar.read(buffer,0,buffer.length);
                 if(!running) break;
                 if(count<0) throw new IllegalStateException("Микрофон: код ошибки "+count);
                 if(count==0) {Thread.sleep(20);continue;}
-                if(rec.acceptWaveForm(buffer,count)) handle(rec.getResult());
+                long now=SystemClock.elapsedRealtime();
+                if(!routeReady || now>=check){
+                    AudioDeviceInfo actual=ar.getRoutedDevice();
+                    routeReady=Microphones.matches(preferred,actual);
+                    routed=actual==null?"Не определён":Microphones.label(actual);
+                    if(!routeReady && now>routeDeadline)throw new IllegalStateException("Выбранный микрофон не используется. Фактически: "+routed);
+                    check=now+1000;
+                }
+                if(!routeReady)continue;
+                sessions.audio(buffer,count);
+                if(rec.acceptWaveForm(buffer,count)) handle(rec.getResult(),sessions);
             }
         } catch(Exception | LinkageError e) {if(running) main.post(()->{if(running)fail(e);});}
-        finally { recorder=null; if(ar!=null) {try{ar.stop();}catch(Exception ignored){} ar.release();} }
+        finally { sessions.release();sessionStatus="";routed="Не активен"; recorder=null; if(ar!=null) {try{ar.stop();}catch(Exception ignored){} ar.release();} if(communication&&Build.VERSION.SDK_INT>=31)am.clearCommunicationDevice(); }
     }
-    private void handle(String json) throws JSONException {
+    private void handle(String json,SessionRecorder sessions) throws Exception {
         JSONObject j=new JSONObject(json); String text=j.optString("text","");
         if(text.isEmpty()) return;
-        if(current==this&&running)heard=text;
+        if(current==this&&running&&!sessions.active())heard=text;
         JSONArray words=j.optJSONArray("result");
-        if(words==null||words.length()==0) return;
-        double sum=0; for(int k=0;k<words.length();k++) sum+=words.getJSONObject(k).optDouble("conf",0);
-        if(sum/words.length()<store.threshold()/100.0) return;
+        double sum=0; int n=words==null?0:words.length();for(int k=0;k<n;k++)sum+=words.getJSONObject(k).optDouble("conf",0);
+        double confidence=n==0?0:sum/n;
+        String session=sessions.handle(text,confidence,store.threshold());
+        if(session!=null){if(!session.isEmpty()){sessionStatus=sessions.active()?session:"";publish(session);main.post(()->{if(ControlService.current!=null)ControlService.current.kickChat();});}return;}
+        if(confidence<store.threshold()/100.0)return;
         Command c=Command.match(store.commands(),text);
         if(c==null||!cooldown.allow(c.id,SystemClock.elapsedRealtime())) return;
         main.post(()->{
@@ -110,3 +130,4 @@ public final class VoiceService extends Service {
         super.onDestroy();
     }
 }
+

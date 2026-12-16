@@ -25,18 +25,21 @@ public final class ControlService extends AccessibilityService {
     private long began,clickAt;
     private int failures;
     private String request;
-    @Override protected void onServiceConnected(){super.onServiceConnected();current=this;}
+    private ChatDispatch chat;
+    boolean networkBusy(){return busy;}
+    void kickChat(){if(chat!=null)chat.kick();}
+    @Override protected void onServiceConnected(){super.onServiceConnected();current=this;chat=new ChatDispatch(this);chat.kick();}
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { /* Only inspect system windows during an explicit command. */ }
-    @Override public void onInterrupt(){cancel("Действие прервано");}
-    @Override public boolean onUnbind(Intent i){cancel(null);if(current==this)current=null;return super.onUnbind(i);}
-    @Override public void onDestroy(){cancel(null);if(current==this)current=null;super.onDestroy();}
+    @Override public void onInterrupt(){if(chat!=null){chat.close();chat=new ChatDispatch(this);}cancel("Действие прервано");}
+    @Override public boolean onUnbind(Intent i){if(chat!=null)chat.close();cancel(null);if(current==this)current=null;return super.onUnbind(i);}
+    @Override public void onDestroy(){if(chat!=null)chat.close();cancel(null);if(current==this)current=null;super.onDestroy();}
     static ControlService require(){ControlService s=current;if(s==null)throw new IllegalStateException("Включите VoiceFlow в специальных возможностях");return s;}
     static boolean isNetworkAction(String a){return Arrays.asList("wifi_on","wifi_off","bt_on","bt_off","data_on","data_off","internet_on","internet_off").contains(a);}
     private boolean unlocked(){return getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
-    void launch(Intent i){if(!unlocked())throw new IllegalStateException("Разблокируйте экран для открытия приложения");if(busy)throw new IllegalStateException("Дождитесь завершения сетевой команды");i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
+    void launch(Intent i){if(!unlocked())throw new IllegalStateException("Разблокируйте экран для открытия приложения");if(busy||(chat!=null&&chat.busy()))throw new IllegalStateException("Дождитесь завершения сетевой команды");i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
     void network(String a){
         if(!unlocked())throw new IllegalStateException("Разблокируйте экран для управления сетью");
-        if(busy)throw new IllegalStateException("Другая сетевая команда уже выполняется");
+        if(busy||(chat!=null&&chat.busy()))throw new IllegalStateException("Другая сетевая команда уже выполняется");
         if(!isNetworkAction(a))throw new IllegalArgumentException("Неизвестная команда");
         queue.clear();request=a;failures=0;busy=true;
         if(a.startsWith("internet_")){String suffix=a.endsWith("_on")?"_on":"_off";queue.add("wifi"+suffix);queue.add("data"+suffix);}
@@ -214,3 +217,4 @@ public final class ControlService extends AccessibilityService {
     private void cancel(String reason){h.removeCallbacksAndMessages(null);action=null;busy=false;queue.clear();if(reason!=null)report(reason);}
     private void report(String s){new Store(this).last(s);Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
 }
+
