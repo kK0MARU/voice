@@ -28,12 +28,15 @@ jobs:
           fi
       - run: bash tests/check.sh
       - run: gradle :app:assembleDebug --stacktrace
-      - name: Stage APK and Android signing utility
+      - name: Stage and verify installable APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceFlow-unsigned-candidate.apk
-          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/apksigner.jar
-      - uses: actions/upload-artifact@v4
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceFlow-Native-3.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/VoiceFlow-Native-3.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/VoiceFlow-Native-3.0.apk | head -8
+          unzip -tq dist/VoiceFlow-Native-3.0.apk
+          unzip -l dist/VoiceFlow-Native-3.0.apk | grep 'assets/vosk-ru.zip'
+      - uses: actions/upload-artifact@v7
         with:
-          name: VoiceFlow-build
-          path: dist/
+          path: dist/VoiceFlow-Native-3.0.apk
+          archive: false
