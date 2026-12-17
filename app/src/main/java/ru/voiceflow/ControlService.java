@@ -28,7 +28,9 @@ public final class ControlService extends AccessibilityService {
     private ChatDispatch chat;
     boolean networkBusy(){return busy;}
     void kickChat(){if(chat!=null)chat.kick();}
-    @Override protected void onServiceConnected(){super.onServiceConnected();current=this;chat=new ChatDispatch(this);chat.kick();}
+    @Override protected void onServiceConnected(){super.onServiceConnected();
+        if(Build.VERSION.SDK_INT>=33){android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();if(info!=null){info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR;setServiceInfo(info);}}
+        current=this;chat=new ChatDispatch(this);chat.kick();}
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { /* Only inspect system windows during an explicit command. */ }
     @Override public void onInterrupt(){if(chat!=null){chat.close();chat=new ChatDispatch(this);}cancel("Действие прервано");}
     @Override public boolean onUnbind(Intent i){if(chat!=null)chat.close();cancel(null);if(current==this)current=null;return super.onUnbind(i);}

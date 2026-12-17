@@ -3,26 +3,38 @@ package ru.voiceflow;
 import java.net.URI;
 import java.util.*;
 
-/** Deterministic parsing; never infer a send command from a substring of dictated content. */
+/** Commands match an entire recognized utterance, never a substring of dictated content. */
 public final class SessionRules {
-    public static final String[] KEYS={"start","title","section","subsection","endSection","endSubsection","pause","resume","undo","finish","send"};
-    public static final String[] DEFAULTS={"начать сессию для","название сессии","начать раздел","начать подраздел","закончить раздел","закончить подраздел","пауза записи","продолжить запись","отменить последнюю фразу","завершить запись","завершить и отправить"};
-    public static final boolean[] ARG={true,true,true,true,false,false,false,false,false,false,false};
+    public static final String[] KEYS={"launch","begin","end","stop"};
+    public static final String[] DEFAULTS={"запуск","начало","конец","стоп"};
+    private static final String[][] ALIASES={
+        {"запуск записи","старт записи"},
+        {"начало задачи","начать задачу"},
+        {"конец задачи","закончить задачу"},
+        {"стоп записи","остановить запись"}
+    };
     public static final int LIMIT=60000;
-    public static final class Hit {
-        public final String key,arg;
-        Hit(String key,String arg){this.key=key;this.arg=arg;}
-    }
-    public static Hit parse(String spoken, String[] phrases) {
-        if(spoken==null || spoken.contains("[unk]"))return null;
+    public static String parse(String spoken,String[] phrases){
+        if(spoken==null||spoken.contains("[unk]"))return null;
         String s=Command.normalize(spoken);
-        for(int i=0;i<KEYS.length;i++){
-            String p=Command.normalize(phrases[i]);
-            if(p.isEmpty())continue;
-            if(ARG[i]&&s.startsWith(p+" "))return new Hit(KEYS[i],s.substring(p.length()+1));
-            if(!ARG[i]&&s.equals(p))return new Hit(KEYS[i],"");
-        }
+        if(s.isEmpty()||!validPhrases(phrases))return null;
+        for(int i=0;i<KEYS.length;i++)if(s.equals(Command.normalize(phrases[i])))return KEYS[i];
+        for(int i=0;i<KEYS.length;i++)for(String a:ALIASES[i])if(s.equals(a))return KEYS[i];
         return null;
+    }
+    public static boolean validPhrases(String[] a){
+        if(a==null||a.length!=KEYS.length)return false;
+        Set<String> used=new HashSet<>();
+        for(int i=0;i<a.length;i++){
+            String n=Command.normalize(a[i]);
+            if(n.length()<3||n.length()>100||!used.add(n))return false;
+            for(int j=0;j<ALIASES.length;j++)if(j!=i)for(String alias:ALIASES[j])if(alias.equals(n))return false;
+        }
+        return true;
+    }
+    static boolean acceptCommand(String key,double confidence){
+        // Independent of the phone-action threshold, which was too strict for short utterances.
+        return key!=null&&confidence>=(key.equals("stop")?0.48:0.36);
     }
     public static String chatUrl(String raw) {
         if(raw==null)return null;
@@ -36,19 +48,6 @@ public final class SessionRules {
             return "https://chatgpt.com"+p.replaceFirst("/$","");
         }catch(Exception e){return null;}
     }
-    public static boolean validPhrases(String[] phrases) {
-        if(phrases.length!=KEYS.length)return false;
-        for(int i=0;i<phrases.length;i++){
-            String a=Command.normalize(phrases[i]);
-            if(a.length()<5||a.length()>100)return false;
-            for(int j=0;j<i;j++){
-                String b=Command.normalize(phrases[j]);
-                if(a.equals(b)||(ARG[j]&&a.startsWith(b+" "))||(ARG[i]&&b.startsWith(a+" ")))return false;
-            }
-        }
-        return true;
-    }
-    public static String heading(int depth,String title) {
-        return "\n\n"+"######".substring(0,Math.max(2,Math.min(6,depth+1)))+" "+title.trim()+"\n\n";
-    }
+    /** Chrome can render each markdown paragraph/newline as spaces in accessibility text. */
+    static String canonicalText(String s){return s==null?"":s.replaceAll("[\\s\\u00a0\\u200b\\u2028\\u2029]+"," ").trim();}
 }

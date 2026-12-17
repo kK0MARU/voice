@@ -16,11 +16,11 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <queries><package android:name="com.android.chrome"/><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
-    <application android:name=".VoiceFlowApp" android:allowBackup="false" android:label="VoiceFlow" android:icon="@drawable/ic_voice" android:theme="@style/AppTheme" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true">
+    <application android:name=".VoiceFlowApp" android:allowBackup="false" android:label="VoiceFlow 2.1" android:icon="@drawable/ic_voice" android:theme="@style/AppTheme" android:supportsRtl="true">
+        <activity android:name=".SessionActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-        <activity android:name=".SessionActivity" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="false" />
         <activity android:name=".ResumeActivity" android:exported="false" />
         <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".ControlService" android:label="VoiceFlow — голосовое управление" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">

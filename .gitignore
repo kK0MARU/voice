@@ -4,3 +4,7 @@
 local.properties
 *.iml
 *.jks
+
+
+app/src/main/assets/vosk-ru.zip
+dist/

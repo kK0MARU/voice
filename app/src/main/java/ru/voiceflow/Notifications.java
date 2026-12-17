@@ -10,7 +10,7 @@ final class Notifications {
         n.createNotificationChannel(new NotificationChannel("events","Действия и запуск",NotificationManager.IMPORTANCE_DEFAULT));
     }
     static PendingIntent main(Context c) {
-        return PendingIntent.getActivity(c,1,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        return PendingIntent.getActivity(c,1,new Intent(c,SessionActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
     static Notification ongoing(Context c,String message) {
         channels(c);
@@ -28,3 +28,4 @@ final class Notifications {
         event(c,ACTION_ID,name,"Нажмите, чтобы открыть",p);
     }
 }
+

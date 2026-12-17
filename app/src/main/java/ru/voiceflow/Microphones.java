@@ -23,7 +23,7 @@ final class Microphones {
         for(AudioDeviceInfo d:am.getDevices(AudioManager.GET_DEVICES_INPUTS))if(key.equals(key(d)))return d;
         throw new IllegalStateException("Выбранный микрофон не подключён");
     }
-    static boolean matches(AudioDeviceInfo wanted,AudioDeviceInfo actual){return actual!=null&&(wanted==null||key(wanted).equals(key(actual)));}
+    static boolean matches(AudioDeviceInfo wanted,AudioDeviceInfo actual){return wanted==null||actual!=null&&key(wanted).equals(key(actual));}
     static boolean communication(AudioManager am,AudioDeviceInfo input){
         if(!bt(input)||Build.VERSION.SDK_INT<31)return false;
         for(AudioDeviceInfo o:am.getAvailableCommunicationDevices()){

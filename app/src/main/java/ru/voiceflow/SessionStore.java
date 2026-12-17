@@ -16,8 +16,21 @@ final class SessionStore {
     SessionStore(Context context){c=context.getApplicationContext();p=c.getSharedPreferences("voiceflow_sessions",0);dir=new File(c.getFilesDir(),"sessions");dir.mkdirs();}
     static String id(JSONObject j){return j.optString("id");}
     File file(String id,String ext){if(!id.matches("[0-9a-f-]{36}"))throw new IllegalArgumentException("Invalid id");return new File(dir,id+ext);}
-    String[] phrases(){String[] a=SessionRules.DEFAULTS.clone();for(int i=0;i<a.length;i++)a[i]=p.getString("phrase_"+SessionRules.KEYS[i],a[i]);return a;}
-    void phrases(String[] a){if(!SessionRules.validPhrases(a))throw new IllegalArgumentException("Фразы должны различаться");SharedPreferences.Editor ed=p.edit();for(int i=0;i<a.length;i++)ed.putString("phrase_"+SessionRules.KEYS[i],a[i]);ed.commit();}
+    String[] phrases(){String[] a=SessionRules.DEFAULTS.clone();for(int i=0;i<a.length;i++)a[i]=p.getString("simple_phrase_"+SessionRules.KEYS[i],a[i]);return a;}
+    void phrases(String[] a){if(!SessionRules.validPhrases(a))throw new IllegalArgumentException("Фразы должны различаться");SharedPreferences.Editor ed=p.edit();for(int i=0;i<a.length;i++)ed.putString("simple_phrase_"+SessionRules.KEYS[i],a[i]);ed.commit();}
+    String destination(){
+        String normal=SessionRules.chatUrl(p.getString("destination",""));
+        if(normal!=null)return normal;
+        JSONObject legacy=chats();
+        if(legacy.length()==1&&auto())return SessionRules.chatUrl(legacy.optString(legacy.keys().next()));
+        return null;
+    }
+    void bind(String url){
+        String normal=SessionRules.chatUrl(url);
+        if(normal==null)throw new IllegalArgumentException("Нужен адрес приватного чата https://chatgpt.com/c/…");
+        if(!p.edit().putString("destination",normal).putBoolean("auto",true).commit())throw new IllegalStateException("Не удалось сохранить чат");
+    }
+    void unbind(){p.edit().remove("destination").putBoolean("auto",false).commit();}
     boolean auto(){return p.getBoolean("auto",false);}
     void auto(boolean on){p.edit().putBoolean("auto",on).commit();}
     boolean beep(){return p.getBoolean("beep",true);}
@@ -38,9 +51,9 @@ final class SessionStore {
     List<JSONObject> all(){synchronized(LOCK){List<JSONObject> out=new ArrayList<>();File[] fs=dir.listFiles((d,n)->n.endsWith(".json")||n.endsWith(".json.bak"));if(fs!=null){Set<String> seen=new HashSet<>();for(File f:fs){String id=f.getName().split("\\.")[0];if(seen.add(id)){JSONObject j=get(id);if(j!=null)out.add(j);}}}out.sort(Comparator.comparingLong(j->-j.optLong("created")));return out;}}
     JSONObject queued(){List<JSONObject> xs=all();for(int i=xs.size()-1;i>=0;i--)if("queued".equals(xs.get(i).optString("state")))return xs.get(i);return null;}
     void state(String id,String state,String detail)throws IOException,JSONException{synchronized(LOCK){JSONObject j=get(id);if(j==null)throw new IOException("Сессия не найдена");j.put("state",state).put("detail",detail);save(j);}}
-    boolean queue(String id)throws Exception{synchronized(LOCK){JSONObject j=get(id);if(j==null||SessionRules.chatUrl(j.optString("url"))==null||!Arrays.asList("saved","queued","error").contains(j.optString("state"))||j.optString("body").trim().isEmpty())return false;j.put("state","queued").put("detail","Ожидает отправки");save(j);return true;}}
+    boolean queue(String id)throws Exception{synchronized(LOCK){JSONObject j=get(id);if(j==null||!Arrays.asList("saved","queued","error").contains(j.optString("state"))||j.optString("body").trim().isEmpty())return false;if(SessionRules.chatUrl(j.optString("url"))==null){String url=destination();if(url==null)return false;j.put("url",url).put("alias","ChatGPT");}j.put("state","queued").put("detail","Ожидает отправки");save(j);return true;}}
     void recover(){for(JSONObject j:all()){try{String s=j.optString("state");if("recording".equals(s)||"paused".equals(s)){SessionAudio.repair(file(id(j),".wav"));state(id(j),"saved","Восстановлено после остановки");}else if("sending".equals(s))state(id(j),"uncertain","Проверьте чат: отправка могла состояться");}catch(Exception ignored){}}}
     void delete(String id){synchronized(LOCK){new AtomicFile(file(id,".json")).delete();file(id,".wav").delete();}}
     static String date(long t){return new SimpleDateFormat("dd.MM.yyyy HH:mm",Locale.getDefault()).format(new Date(t));}
-    static String prompt(JSONObject j){return "# "+j.optString("title")+"\n\n"+j.optString("body").trim()+"\n\n---\nVoiceFlow · ID "+id(j);}
+    static String prompt(JSONObject j){return "Выполни все перечисленные ниже задачи по очереди. Это голосовая расшифровка; учитывай возможные ошибки распознавания. Если что-то принципиально неясно, уточни.\n\n"+j.optString("body").trim()+"\n\nVoiceFlow · ID "+id(j);}
 }

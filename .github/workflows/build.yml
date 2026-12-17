@@ -17,9 +17,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Bundle official offline Russian Vosk model
+        run: |
+          mkdir -p app/src/main/assets
+          if curl --fail --location --retry 1 --max-time 90 https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o app/src/main/assets/vosk-ru.zip && unzip -tq app/src/main/assets/vosk-ru.zip; then
+            echo "Bundled Russian model"
+          else
+            rm -f app/src/main/assets/vosk-ru.zip
+            echo "::warning::Model server unavailable; APK requires manual model import."
+          fi
       - run: bash tests/check.sh
       - run: gradle :app:assembleDebug --stacktrace
+      - name: Stage APK and Android signing utility
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceFlow-unsigned-candidate.apk
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/apksigner.jar
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceFlow-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: VoiceFlow-build
+          path: dist/

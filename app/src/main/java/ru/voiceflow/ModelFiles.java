@@ -13,13 +13,21 @@ final class ModelFiles {
         return new File(f,"am/final.mdl").length()>0 && new File(f,"conf/model.conf").length()>0 &&
             new File(f,"graph/HCLr.fst").length()>0 && new File(f,"graph/Gr.fst").length()>0;
     }
-    static synchronized void install(Context c, Uri uri) throws IOException {
-        if (ready(c)) throw new IOException("Модель уже установлена");
+    static boolean bundled(Context c){try(InputStream in=c.getAssets().open("vosk-ru.zip")){return true;}catch(IOException e){return false;}}
+    static synchronized void installBundled(Context c)throws IOException{
+        if(ready(c))return;
+        try(InputStream raw=c.getAssets().open("vosk-ru.zip")){installStream(c,raw);}
+        catch(FileNotFoundException e){throw new IOException("Русская модель не установлена. Импортируйте ZIP на главном экране.",e);}
+    }
+    static synchronized void install(Context c,Uri uri)throws IOException{
+        if(ready(c))return;
+        try(InputStream raw=c.getContentResolver().openInputStream(uri)){if(raw==null)throw new IOException("Не удалось открыть ZIP");installStream(c,raw);}
+    }
+    private static void installStream(Context c,InputStream raw)throws IOException{
+        if(ready(c))return;
         File stage = new File(c.getFilesDir(),"model-staging"); erase(stage);
         if (!stage.mkdirs()) throw new IOException("Не удалось создать временную папку");
         try {
-            InputStream raw = c.getContentResolver().openInputStream(uri);
-            if(raw == null) throw new IOException("Не удалось открыть ZIP");
             try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
                 ZipEntry e; long total=0; int entries=0; byte[] buf = new byte[32768];
                 String prefix = stage.getCanonicalPath()+File.separator;
@@ -50,3 +58,4 @@ final class ModelFiles {
     }
     private static void erase(File f) { File[] cs=f.listFiles(); if(cs!=null) for(File x:cs) erase(x); if(f.exists()) f.delete(); }
 }
+

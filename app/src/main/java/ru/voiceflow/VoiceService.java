@@ -19,6 +19,10 @@ public final class VoiceService extends Service {
     static volatile String heard="";
     static volatile String routed="Не активен";
     static volatile String sessionStatus="";
+    static volatile boolean sessionActive, taskActive;
+    static volatile int micLevel;
+    private final java.util.concurrent.ConcurrentLinkedQueue<String> sessionCommands=new java.util.concurrent.ConcurrentLinkedQueue<>();
+    static boolean sessionControl(String key){VoiceService v=current;if(v==null||!listening)return false;v.sessionCommands.add(key);return true;}
     private volatile boolean running;
     private volatile AudioRecord recorder;
     private Thread worker;
@@ -30,12 +34,11 @@ public final class VoiceService extends Service {
     @Override public int onStartCommand(Intent i,int flags,int startId) {
         if(i!=null&&STOP.equals(i.getAction())) { new Store(this).wanted(false); shutdown(); return START_NOT_STICKY; }
         if(running) return START_NOT_STICKY;
-        store=new Store(this); current=this; listening=false; heard=""; status="Загрузка модели…";
+        store=new Store(this); current=this; listening=false; heard=""; sessionActive=false;taskActive=false;sessionStatus="";status="Загрузка модели…";
         try {
             Notification n=Notifications.ongoing(this,status);
             if(Build.VERSION.SDK_INT>=30) startForeground(Notifications.SERVICE_ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             else startForeground(Notifications.SERVICE_ID,n);
-            if(!ModelFiles.ready(this)) throw new IllegalStateException("Сначала установите русскую модель");
             store.wanted(true);
             if(store.keepAwake()) {wake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"VoiceFlow:recognition");wake.setReferenceCounted(false);wake.acquire();}
             running=true; worker=new Thread(this::recognize,"voiceflow-audio");worker.start();
@@ -47,6 +50,10 @@ public final class VoiceService extends Service {
         AudioRecord ar=null;
         SessionRecorder sessions=new SessionRecorder(this);
         AudioManager am=getSystemService(AudioManager.class); boolean communication=false;
+        try {
+            if(!ModelFiles.ready(this)){publish("Подготовка встроенной русской модели…");ModelFiles.installBundled(this);}
+            if(!running)return;
+        }catch(Exception|LinkageError e){main.post(()->{if(running)fail(e);});return;}
         try(Model model=new Model(ModelFiles.model(this).getAbsolutePath()); Recognizer rec=new Recognizer(model,16000f)) {
             rec.setWords(true);
             if(!running) return;
@@ -62,9 +69,9 @@ public final class VoiceService extends Service {
             ar.startRecording();
             if(ar.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("Запись не запустилась");
             if(!running || current!=this) return;
-            listening=true; publish("Слушаю голосовые команды");
+            publish("Проверяю микрофон…");
             short[] buffer=new short[1600];
-            long check=0,routeDeadline=SystemClock.elapsedRealtime()+2500;boolean routeReady=false;
+            long check=0,routeDeadline=SystemClock.elapsedRealtime()+4000;boolean routeReady=false;
             while(running) {
                 int count=ar.read(buffer,0,buffer.length);
                 if(!running) break;
@@ -79,21 +86,32 @@ public final class VoiceService extends Service {
                     check=now+1000;
                 }
                 if(!routeReady)continue;
+                if(!listening){listening=true;publish("Слушаю голосовые команды");}
+                long energy=0;for(int k=0;k<count;k++){long v=buffer[k];energy+=v*v;}
+                double rms=Math.sqrt((double)energy/count);
+                micLevel=(int)Math.max(0,Math.min(100,(20*Math.log10(Math.max(1,rms)/32768.0)+65)*100/65));
+                String manual;
+                while((manual=sessionCommands.poll())!=null){
+                    // Finalize any pending utterance before a button closes its task.
+                    if(sessions.taskOpen()&&("end".equals(manual)||"stop".equals(manual)))handle(rec.getFinalResult(),sessions);
+                    rec.reset();
+                    sessionResult(sessions,sessions.command(manual));
+                }
                 sessions.audio(buffer,count);
                 if(rec.acceptWaveForm(buffer,count)) handle(rec.getResult(),sessions);
             }
         } catch(Exception | LinkageError e) {if(running) main.post(()->{if(running)fail(e);});}
-        finally { sessions.release();sessionStatus="";routed="Не активен"; recorder=null; if(ar!=null) {try{ar.stop();}catch(Exception ignored){} ar.release();} if(communication&&Build.VERSION.SDK_INT>=31)am.clearCommunicationDevice(); }
+        finally { sessions.release();sessionActive=false;taskActive=false;micLevel=0;routed="Не активен"; recorder=null; if(ar!=null) {try{ar.stop();}catch(Exception ignored){} ar.release();} if(communication&&Build.VERSION.SDK_INT>=31)am.clearCommunicationDevice(); }
     }
     private void handle(String json,SessionRecorder sessions) throws Exception {
         JSONObject j=new JSONObject(json); String text=j.optString("text","");
         if(text.isEmpty()) return;
-        if(current==this&&running&&!sessions.active())heard=text;
+        if(current==this&&running)heard=text;
         JSONArray words=j.optJSONArray("result");
         double sum=0; int n=words==null?0:words.length();for(int k=0;k<n;k++)sum+=words.getJSONObject(k).optDouble("conf",0);
         double confidence=n==0?0:sum/n;
-        String session=sessions.handle(text,confidence,store.threshold());
-        if(session!=null){if(!session.isEmpty()){sessionStatus=sessions.active()?session:"";publish(session);main.post(()->{if(ControlService.current!=null)ControlService.current.kickChat();});}return;}
+        String session=sessions.handle(text,confidence);
+        if(session!=null){if(!session.isEmpty())sessionResult(sessions,session);return;}
         if(confidence<store.threshold()/100.0)return;
         Command c=Command.match(store.commands(),text);
         if(c==null||!cooldown.allow(c.id,SystemClock.elapsedRealtime())) return;
@@ -106,6 +124,10 @@ public final class VoiceService extends Service {
             String time=new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date());
             store.last(time+" · "+live.name+"\n"+result); publish("Слушаю · "+result);
         });
+    }
+    private void sessionResult(SessionRecorder r,String result){
+        sessionActive=r.active();taskActive=r.taskOpen();sessionStatus=result;publish(result);
+        if(!r.active())main.post(()->{if(ControlService.current!=null)ControlService.current.kickChat();});
     }
     private void publish(String s) {
         main.post(()->{if(current!=this||!running)return; status=s; getSystemService(NotificationManager.class).notify(Notifications.SERVICE_ID,Notifications.ongoing(this,s));});
