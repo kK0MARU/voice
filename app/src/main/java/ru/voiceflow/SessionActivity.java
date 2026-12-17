@@ -48,7 +48,8 @@ public final class SessionActivity extends Activity {
     private void build(){
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);root=col();root.setPadding(dp(18),dp(18),dp(18),dp(24));sc.addView(root);setContentView(sc);
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());if(Build.VERSION.SDK_INT>=35)v.setPadding(dp(18)+in.left,dp(18)+in.top,dp(18)+in.right,dp(24)+in.bottom);return i;});
-        add(root,text("VoiceFlow 2.1",14,ACCENT),0);
+        add(root,text("VoiceFlow 2.2",14,ACCENT),0);
+        add(root,btn("Тест прямой диктовки ChatGPT",()->startActivity(new Intent(this,DirectActivity.class))),3);
         add(root,text("Запись задач",30,INK),5);
         LinearLayout rec=card("Голосовое управление");
         status=text("",19,ACCENT);add(rec,status,8);
@@ -79,6 +80,7 @@ public final class SessionActivity extends Activity {
         refresh();
     }
     private void toggleListening(){
+        if(DirectVoiceService.current!=null){toast("Сначала выключите тест прямой диктовки");return;}
         if(VoiceService.current!=null){
             if(VoiceService.sessionActive){toast("Сначала завершите запись командой «Стоп»");return;}
             new Store(this).wanted(false);stopService(new Intent(this,VoiceService.class));return;

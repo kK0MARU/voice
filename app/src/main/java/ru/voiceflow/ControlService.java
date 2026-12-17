@@ -26,22 +26,34 @@ public final class ControlService extends AccessibilityService {
     private int failures;
     private String request;
     private ChatDispatch chat;
+    private DirectController direct;
+    boolean directBusy(){return direct!=null;}
+    void startDirect(){
+        if(direct!=null)return;
+        if(busy||chat!=null&&chat.busy())throw new IllegalStateException("Дождитесь завершения предыдущей команды");
+        DirectController candidate=new DirectController(this);
+        try{candidate.start();direct=candidate;}catch(RuntimeException e){candidate.close();throw e;}
+    }
+    void directCommand(String key,String spoken){if(direct!=null)direct.command(key,spoken);}
+    void endDirect(){DirectController x=direct;direct=null;if(x!=null)x.close();if(chat!=null)chat.kick();}
+    private void disconnectDirect(){if(direct!=null){endDirect();stopService(new Intent(this,DirectVoiceService.class));}}
+
     boolean networkBusy(){return busy;}
     void kickChat(){if(chat!=null)chat.kick();}
     @Override protected void onServiceConnected(){super.onServiceConnected();
         if(Build.VERSION.SDK_INT>=33){android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();if(info!=null){info.flags|=android.accessibilityservice.AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR;setServiceInfo(info);}}
         current=this;chat=new ChatDispatch(this);chat.kick();}
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { /* Only inspect system windows during an explicit command. */ }
-    @Override public void onInterrupt(){if(chat!=null){chat.close();chat=new ChatDispatch(this);}cancel("Действие прервано");}
-    @Override public boolean onUnbind(Intent i){if(chat!=null)chat.close();cancel(null);if(current==this)current=null;return super.onUnbind(i);}
-    @Override public void onDestroy(){if(chat!=null)chat.close();cancel(null);if(current==this)current=null;super.onDestroy();}
+    @Override public void onInterrupt(){disconnectDirect();if(chat!=null){chat.close();chat=new ChatDispatch(this);}cancel("Действие прервано");}
+    @Override public boolean onUnbind(Intent i){disconnectDirect();if(chat!=null)chat.close();cancel(null);if(current==this)current=null;return super.onUnbind(i);}
+    @Override public void onDestroy(){disconnectDirect();if(chat!=null)chat.close();cancel(null);if(current==this)current=null;super.onDestroy();}
     static ControlService require(){ControlService s=current;if(s==null)throw new IllegalStateException("Включите VoiceFlow в специальных возможностях");return s;}
     static boolean isNetworkAction(String a){return Arrays.asList("wifi_on","wifi_off","bt_on","bt_off","data_on","data_off","internet_on","internet_off").contains(a);}
     private boolean unlocked(){return getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();}
-    void launch(Intent i){if(!unlocked())throw new IllegalStateException("Разблокируйте экран для открытия приложения");if(busy||(chat!=null&&chat.busy()))throw new IllegalStateException("Дождитесь завершения сетевой команды");i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
+    void launch(Intent i){if(!unlocked())throw new IllegalStateException("Разблокируйте экран для открытия приложения");if(busy||directBusy()||(chat!=null&&chat.busy()))throw new IllegalStateException("Дождитесь завершения сетевой команды");i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);}
     void network(String a){
         if(!unlocked())throw new IllegalStateException("Разблокируйте экран для управления сетью");
-        if(busy||(chat!=null&&chat.busy()))throw new IllegalStateException("Другая сетевая команда уже выполняется");
+        if(busy||directBusy()||(chat!=null&&chat.busy()))throw new IllegalStateException("Другая сетевая команда уже выполняется");
         if(!isNetworkAction(a))throw new IllegalArgumentException("Неизвестная команда");
         queue.clear();request=a;failures=0;busy=true;
         if(a.startsWith("internet_")){String suffix=a.endsWith("_on")?"_on":"_off";queue.add("wifi"+suffix);queue.add("data"+suffix);}

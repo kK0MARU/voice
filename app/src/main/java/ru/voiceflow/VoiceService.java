@@ -34,6 +34,7 @@ public final class VoiceService extends Service {
     @Override public int onStartCommand(Intent i,int flags,int startId) {
         if(i!=null&&STOP.equals(i.getAction())) { new Store(this).wanted(false); shutdown(); return START_NOT_STICKY; }
         if(running) return START_NOT_STICKY;
+        if(DirectVoiceService.current!=null){status="Выключите эксперимент прямой диктовки";stopSelf();return START_NOT_STICKY;}
         store=new Store(this); current=this; listening=false; heard=""; sessionActive=false;taskActive=false;sessionStatus="";status="Загрузка модели…";
         try {
             Notification n=Notifications.ongoing(this,status);

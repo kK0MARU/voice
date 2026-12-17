@@ -38,7 +38,7 @@ final class ChatDispatch {
         if(job==null){
             if(!store.auto())return;
             JSONObject next=store.queued();if(next==null)return;
-            if(!unlocked()||!internet()||svc.networkBusy()||VoiceService.sessionActive){
+            if(!unlocked()||!internet()||svc.networkBusy()||svc.directBusy()||VoiceService.sessionActive){
                 String why=!unlocked()?"Ожидает разблокировки":!internet()?"Ожидает интернет":"Ожидает завершения другой команды";
                 if(!why.equals(next.optString("detail")))store.state(SessionStore.id(next),"queued",why);
                 schedule(5000);return;
@@ -121,20 +121,20 @@ final class ChatDispatch {
             if(!"queued".equals(state))Notifications.event(svc,14,"VoiceFlow · "+x.optString("alias"),detail,Notifications.main(svc));}
         schedule("queued".equals(state)?10000:1800);
     }
-    private static String value(AccessibilityNodeInfo n){CharSequence t=n.getText();return t==null?"":t.toString();}
-    private static String canonical(String s){return SessionRules.canonicalText(s);}
-    private static String visibleUrl(AccessibilityNodeInfo root){
-        for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByViewId(CHROME+":id/url_bar"))if(n.isVisibleToUser()){String u=SessionRules.chatUrl(value(n));if(u!=null)return u;}
+    static String value(AccessibilityNodeInfo n){CharSequence t=n.getText();return t==null?"":t.toString();}
+    static String canonical(String s){return SessionRules.canonicalText(s);}
+    static String visibleUrl(AccessibilityNodeInfo root){
+        for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByViewId(CHROME+":id/url_bar"))if(n.isVisibleToUser()){String u=SessionRules.chatUrl(value(n));if(u==null&&n.getContentDescription()!=null)u=SessionRules.chatUrl(n.getContentDescription().toString());if(u!=null)return u;}
         return null;
     }
     private static String label(CharSequence t){return t==null?"":t.toString().trim().toLowerCase(Locale.ROOT);}
     private static final Set<String> COMPOSER=new HashSet<>(Arrays.asList("ask anything","message chatgpt","ask chatgpt","спросите что угодно","спросить что угодно","сообщение chatgpt","напишите сообщение","напишите chatgpt","введите сообщение","сообщение для chatgpt","спросите chatgpt","начните сообщение","чем я могу помочь","ask a question","type a message","message","сообщение"));
     private static final Set<String> SEND=new HashSet<>(Arrays.asList("send prompt","send message","send","отправить","отправить сообщение","отправить запрос","send a message","send message to chatgpt"));
-    private static boolean emptyComposer(AccessibilityNodeInfo n){
+    static boolean emptyComposer(AccessibilityNodeInfo n){
         String s=value(n).trim();
         return s.isEmpty() || (n.isShowingHintText() && COMPOSER.contains(label(s)));
     }
-    private static AccessibilityNodeInfo unique(AccessibilityNodeInfo root,boolean edit){
+    static AccessibilityNodeInfo unique(AccessibilityNodeInfo root,boolean edit){
         List<AccessibilityNodeInfo> a=new ArrayList<>();collect(root,edit,a,0);
         if(a.size()==1)return a.get(0);
         if(!edit||!a.isEmpty())return null;
@@ -150,7 +150,7 @@ final class ChatDispatch {
     private static boolean composerLandmark(AccessibilityNodeInfo n,int d){
         if(n==null||d>42)return false;
         String t=label(n.getContentDescription()),id=label(n.getViewIdResourceName());
-        if(n.isVisibleToUser()&&(SEND.contains(t)||id.endsWith("composer-submit-button")||id.endsWith("send-button")||Arrays.asList("voice mode","start voice mode","голосовой режим","начать голосовой режим","диктовать","dictate").contains(t)))return true;
+        if(n.isVisibleToUser()&&(SEND.contains(t)||id.endsWith("composer-submit-button")||id.endsWith("send-button")||Arrays.asList("voice mode","start voice mode","голосовой режим","начать голосовой режим","диктовать","dictate","start dictation","начать диктовку","dictate button").contains(t)))return true;
         for(int k=0;k<n.getChildCount();k++)if(composerLandmark(n.getChild(k),d+1))return true;
         return false;
     }
@@ -163,7 +163,7 @@ final class ChatDispatch {
         if(match&&n.isEnabled()&&n.isVisibleToUser()){out.add(n);return;}
         for(int i=0;i<n.getChildCount();i++)collect(n.getChild(i),edit,out,d+1);
     }
-    private static boolean hasMarker(AccessibilityNodeInfo n,String marker,int d){
+    static boolean hasMarker(AccessibilityNodeInfo n,String marker,int d){
         if(n==null||d>42)return false;
         if(n.isVisibleToUser()&&!n.isEditable()&&(value(n).contains(marker)||String.valueOf(n.getContentDescription()).contains(marker)))return true;
         for(int i=0;i<n.getChildCount();i++)if(hasMarker(n.getChild(i),marker,d+1))return true;

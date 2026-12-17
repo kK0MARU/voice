@@ -13,3 +13,7 @@
 ## VoiceFlow 2.0
 
 [Голосовые сессии, подключение ChatGPT и тестирование](README_AI_RU.md).
+
+## VoiceFlow 2.2 — эксперимент прямой диктовки ChatGPT
+
+[Инструкция для теста и ограничения](README_DIRECT_TEST_RU.md).
