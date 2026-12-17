@@ -10,11 +10,18 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-feature android:name="android.hardware.microphone" android:required="true"/>
-    <queries><package android:name="com.openai.chatgpt"/></queries>
-    <application android:allowBackup="false" android:label="VoiceFlow Native 3.0" android:icon="@drawable/ic_voice" android:theme="@style/AppTheme" android:supportsRtl="true">
+    <queries>
+        <package android:name="com.openai.chatgpt"/>
+        <intent><action android:name="android.intent.action.OPEN_DOCUMENT"/><category android:name="android.intent.category.OPENABLE"/><data android:mimeType="*/*"/></intent>
+        <intent><action android:name="android.intent.action.GET_CONTENT"/><category android:name="android.intent.category.OPENABLE"/><data android:mimeType="*/*"/></intent>
+    </queries>
+    <application android:allowBackup="false" android:label="VoiceFlow Native 3.1" android:icon="@drawable/ic_voice" android:theme="@style/AppTheme" android:supportsRtl="true">
         <activity android:name=".NativeAudioActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <provider android:name=".NativeRecordingProvider" android:authorities="${applicationId}.recordings" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>
+        </provider>
         <service android:name=".NativeAudioService" android:exported="false" android:foregroundServiceType="microphone"/>
         <service android:name=".NativeControlService" android:label="VoiceFlow Native — отправка в ChatGPT" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

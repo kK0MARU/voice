@@ -24,7 +24,7 @@ final class NativeCaptureStore {
     String latest(){return prefs.getString("latest","");}
     String status(){return prefs.getString("status","Готово к настройке");}
     void status(String s){prefs.edit().putString("status",s).apply();}
-    static String filename(String id){return "VoiceFlow-"+id.substring(0,12)+".wav";}
+    static String filename(String id){return "VF-"+id.replace("-","").substring(0,10)+".wav";}
     File audio(String id){return new File(dir,checked(id)+".wav");}
     private File meta(String id){return new File(dir,checked(id)+".json");}
     private static String checked(String id){if(!id.matches("[0-9a-f-]{36}"))throw new IllegalArgumentException("Invalid id");return id;}
@@ -52,6 +52,7 @@ final class NativeCaptureStore {
     void state(String id,String state,String detail)throws Exception{
         synchronized(LOCK){JSONObject j=get(id);if(j==null)throw new IOException("Запись не найдена");
             j.put("state",state).put("detail",detail);save(j);status(detail);}
+        try{ctx.getContentResolver().notifyChange(android.provider.DocumentsContract.buildChildDocumentsUri(ctx.getPackageName()+".recordings","voiceflow-root"),null);}catch(Exception ignored){}
     }
     JSONObject queued(){
         JSONObject j=get(latest());return j!=null&&"queued".equals(j.optString("state"))?j:null;

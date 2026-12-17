@@ -40,12 +40,14 @@ public final class NativeAudioActivity extends Activity {
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);
         LinearLayout root=col();root.setPadding(dp(18),dp(18),dp(18),dp(22));sc.addView(root);setContentView(sc);
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());if(Build.VERSION.SDK_INT>=35)v.setPadding(dp(18)+in.left,dp(18)+in.top,dp(18)+in.right,dp(22)+in.bottom);return i;});
-        add(root,text("VoiceFlow 3.0 · Native Audio",14,ACCENT),0);
+        add(root,text("VoiceFlow 3.1 · Native Audio",14,ACCENT),0);
         add(root,text("Голосовые задачи",29,INK),5);
         add(root,text("Один микрофон. Оригинальный WAV отправляется в приложение ChatGPT. Это тест автоматизации нативного интерфейса.",15,MUTED),7);
         LinearLayout setup=card(root,"Выбранный чат");
         title=text("",16,INK);add(setup,title,7);
         add(setup,button("Указать точное название чата",false,this::bind),6);
+        add(setup,button("Проверить открытие чата",true,this::testChat),4);
+        add(setup,button("Остановить автоматизацию",false,()->{NativeControlService s=NativeControlService.current;if(s!=null)s.cancelByUser();}),3);
         add(setup,button("Выбрать микрофон",false,this::chooseMic),3);
         access=text("",14,MUTED);add(setup,access,6);
         add(setup,button("Включить спецдоступ VoiceFlow Native",false,()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))),4);
@@ -67,7 +69,14 @@ public final class NativeAudioActivity extends Activity {
         add(diagnostic,button("Копировать диагностику",false,()->{getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("VoiceFlow Native",diag.getText()));toast("Скопировано");}),5);
         refresh();
     }
-    private boolean lockedConfig(){return NativeAudioService.current!=null||store.pending()||preparing;}
+    private boolean lockedConfig(){return NativeAudioService.current!=null||store.pending()||preparing||NativeControlService.current!=null&&NativeControlService.current.busy();}
+    private void testChat(){
+        if(NativeAudioService.current!=null||preparing){toast("Сначала выключите прослушивание");return;}
+        if(store.title().isEmpty()){bind();return;}
+        NativeControlService s=NativeControlService.current;
+        if(s==null){toast("Включите специальный доступ VoiceFlow Native");startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));return;}
+        try{s.testOpen(store.title());}catch(Exception e){toast(e.getMessage());}
+    }
     private void bind(){
         if(lockedConfig()){toast("Сначала завершите текущую запись");return;}
         EditText e=new EditText(this);e.setSingleLine(true);e.setText(store.title());e.setHint("Точное название из истории ChatGPT");
@@ -86,7 +95,7 @@ public final class NativeAudioActivity extends Activity {
     }
     private void toggle(){
         if(NativeAudioService.current!=null){stopService(new Intent(this,NativeAudioService.class));return;}
-        if(store.pending()){toast("Сначала отправьте или закройте сохранённую запись");return;}
+        if(store.pending()||NativeControlService.current!=null&&NativeControlService.current.busy()){toast("Сначала завершите текущую отправку или тест");return;}
         if(store.title().isEmpty()){bind();return;}
         if(NativeControlService.current==null){toast("Сначала включите специальный доступ");startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));return;}
         if(getPackageManager().getLaunchIntentForPackage(NativeControlService.CHAT)==null){toast("Установите ChatGPT");return;}
@@ -141,7 +150,7 @@ public final class NativeAudioActivity extends Activity {
         title.setText(store.title().isEmpty()?"Чат не выбран":store.title());
         access.setText(NativeControlService.current==null?"Спецдоступ: выключен":"Спецдоступ: включён");
         boolean mic=NativeAudioService.current!=null,busy=NativeControlService.current!=null&&NativeControlService.current.busy();
-        start.setText(mic?"Выключить прослушивание":"Включить прослушивание");start.setEnabled(!preparing&&(mic||!store.pending()));
+        start.setText(mic?"Выключить прослушивание":"Включить прослушивание");start.setEnabled(!preparing&&!busy&&(mic||!store.pending()));
         status.setText(mic?NativeAudioService.status:store.status());
         JSONObject j=store.get(store.latest());String state=j==null?"":j.optString("state");
         last.setText(j==null?"Нет записи":j.optString("filename")+"\n"+j.optString("detail")+"\n"+j.optString("marks"));

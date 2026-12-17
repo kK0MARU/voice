@@ -31,12 +31,14 @@ jobs:
       - name: Stage and verify installable APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceFlow-Native-3.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/VoiceFlow-Native-3.0.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/VoiceFlow-Native-3.0.apk | head -8
-          unzip -tq dist/VoiceFlow-Native-3.0.apk
-          unzip -l dist/VoiceFlow-Native-3.0.apk | grep 'assets/vosk-ru.zip'
-      - uses: actions/upload-artifact@v7
+          cp app/build/outputs/apk/debug/app-debug.apk dist/VoiceFlow-Native-3.1-candidate.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/VoiceFlow-Native-3.1-candidate.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/VoiceFlow-Native-3.1-candidate.apk > dist/badging.txt
+          sed -n '1,8p' dist/badging.txt
+          unzip -tq dist/VoiceFlow-Native-3.1-candidate.apk
+          unzip -l dist/VoiceFlow-Native-3.1-candidate.apk | grep 'assets/vosk-ru.zip'
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/apksigner.jar
+      - uses: actions/upload-artifact@v4
         with:
-          path: dist/VoiceFlow-Native-3.0.apk
-          archive: false
+          name: VoiceFlow-native-3.1-build
+          path: dist/
